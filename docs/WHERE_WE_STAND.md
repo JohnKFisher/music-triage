@@ -5,7 +5,7 @@ Use this file as a concise project status snapshot for the current version, what
 ## Music Triage
 
 - Version/build: `0.1.0 (4)`
-- Overall status: The Cernan migration produced a signed and centrally verified Internal iOS archive. Owner installation and smoke-test acceptance are pending.
+- Overall status: Internal iOS build 4 passed central verification and the owner confirmed it installed, launched, and worked normally on the physical iPhone. Stage 8.4 is accepted at migration smoke-test level; owner archival and the post-archive backup remain pending.
 - Distribution direction: personal use for now; personal experience will determine whether to pursue a public release later.
 
 ## What works now
@@ -25,7 +25,7 @@ Use this file as a concise project status snapshot for the current version, what
 ## Partial / not yet proven
 
 - Archive compilation, Apple Development signing, the CarPlay entitlement, and the exact registered-device profile are verified for build 4. The owner still needs to install it in place on the physical iPhone and check Apple Music authorization, library access, and basic functionality.
-- CarPlay cold launch, locked-phone access, and simultaneous iPhone/CarPlay lifecycle behavior still need separate device validation.
+- Physical CarPlay functionality was not tested in a vehicle. CarPlay cold launch, locked-phone access, and simultaneous iPhone/CarPlay lifecycle behavior remain untested; these are separate product limitations and do not block Stage 8.4 or require additional migration qualification.
 - Earlier interface fixes were driven by a real iPhone report plus screenshots rather than direct device control from this machine.
 - Real Apple Music playback behavior, permission prompting, playlist writes, and transition safety still need another on-device validation pass after this fix set.
 - Playlist moves and overlap cleanup read every playlist-entry page before editing so all nonmatching entries can be preserved. MusicKit only allows edits to playlists created by the app, and those edits are not atomic; a failed or incomplete read prevents the move and is reported.

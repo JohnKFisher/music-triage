@@ -1,6 +1,6 @@
 # Music Triage 0.1.0 (4) Internal iOS Archive
 
-Status: **Cernan archive qualification complete; owner smoke-test acceptance pending.** This is a personal-use Internal build. It is not an App Store or TestFlight artifact.
+Status: **Owner-accepted at migration smoke-test level (2026-12-11).** The owner confirmed that build 4 installed, launched without issue, and worked normally on the physical iPhone. This is a personal-use Internal build, not an App Store or TestFlight artifact.
 
 ## Build and verification
 
@@ -36,10 +36,10 @@ xcrun devicectl device install app --device "$DEVICE_ID" "$APP"
 xcrun devicectl device process launch --device "$DEVICE_ID" com.sidelarklabs.musictriage
 ```
 
-Confirm that the app installs in place, launches, can authorize Apple Music and access the library, and performs its basic normal workflow. CarPlay Simulator and vehicle behavior are outside this migration smoke-test checkpoint.
+The owner confirmed that the app installed in place, launched without issue, and worked normally on the physical iPhone. Physical CarPlay functionality was not tested in a vehicle. That remains a separate product limitation, is not a Stage 8.4 migration blocker, and does not require additional migration qualification.
 
 ## Preservation and remaining closeout
 
-The authoritative Cernan repository is `~/Development/Projects/Music Triage`. The original Jemison checkout in `Documents/Coding/Projects/Music Triage` remains intact until owner acceptance, owner-managed full repository ZIP archival, and the post-archive backup. The original inventory found no required external model assets or application-specific runtime data. Ignored Swift build output and per-user Xcode state were not transferred.
+The authoritative Cernan repository is `~/Development/Projects/Music Triage`. The original Jemison checkout at `/Users/jkfisher/Documents/Coding/Projects/Music Triage` remains intact pending the owner's full repository ZIP archive, including `.git`, and the post-archive backup. The original inventory found no required external model assets or application-specific runtime data. Ignored Swift build output and per-user Xcode state were not transferred.
 
-The retained archive and the Xcode-managed provisioning profile are outside the current Restic source list. Keep their backup-coverage and profile-preservation questions in the Stage 9 register. Stage 9 must also remediate and qualify Cernan-to-Jemison SSH, key authentication, bidirectional transfers, remote execution, and macOS access permissions; that work is deferred and was not attempted during Stage 8.4.
+The Restic source list includes `~/Development/Projects` and `~/Development/Tools`, covering the authoritative repository and Music Triage signing-lane configuration after a successful snapshot. The latest successful snapshot, `7c3bd4b6f03eeaf05cc5da5c4516e0e376487bc41153cd842f579784c226556c`, completed before the migration commit and does not confirm their coverage. A manual wrapper run on 2026-12-11 failed while retrieving the Keychain-backed Restic password (exit status 36) and created no snapshot; the next run must use Cernan Graphical Terminal as documented in the operations guide. The retained archive in `~/Development/Validation` and Xcode-managed profile in `~/Library/Developer/Xcode/UserData/Provisioning Profiles` remain outside the current source list and in the Stage 9 coverage/preservation register. Stage 9 must also remediate and qualify Cernan-to-Jemison SSH, key authentication, bidirectional transfers, remote execution, and macOS access permissions; that work was not attempted during Stage 8.4.

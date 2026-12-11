@@ -8,7 +8,7 @@ For more from Sidelark Labs, visit <https://sidelarklabs.com>.
 
 ## Current Status
 
-Music Triage is a personal project at version `0.1.0`. Its Cernan migration has a signed, centrally verified Internal iOS archive at build 4; owner smoke-test acceptance is pending.
+Music Triage is a personal project at version `0.1.0`. Its Cernan migration Internal iOS build 4 passed central verification and the owner confirmed it installed, launched, and worked normally on the physical iPhone.
 
 The app is for personal use. App Store distribution and TestFlight are out of scope.
 
