@@ -1,4 +1,5 @@
 import SwiftUI
+import MusicKit
 
 extension Color {
     static let horizonTop = Color(red: 0.02, green: 0.04, blue: 0.09)
@@ -70,7 +71,8 @@ struct NightDriveBackground: View {
 }
 
 struct ArtworkView: View {
-    let image: UIImage?
+    let artwork: Artwork?
+    let sideLength: CGFloat
     let isDimmed: Bool
 
     var body: some View {
@@ -88,9 +90,8 @@ struct ArtworkView: View {
                     )
                 )
 
-            if let image {
-                Image(uiImage: image)
-                    .resizable()
+            if let artwork {
+                ArtworkImage(artwork, width: sideLength, height: sideLength)
                     .scaledToFill()
                     .saturation(isDimmed ? 0 : 1)
                     .opacity(isDimmed ? 0.58 : 1)
@@ -216,6 +217,7 @@ struct ProgressStrip: View {
 struct StatusPill: View {
     let label: String
     let tint: Color
+    var isNeutral = false
 
     var body: some View {
         Text(label)
@@ -233,7 +235,7 @@ struct StatusPill: View {
             .overlay {
                 Capsule().strokeBorder(.white.opacity(0.14), lineWidth: 1)
             }
-            .foregroundStyle(.black.opacity(0.84))
+            .foregroundStyle(isNeutral ? Color.neonText.opacity(0.9) : Color.black.opacity(0.84))
             .shadow(color: tint.opacity(0.28), radius: 14, y: 6)
     }
 }
@@ -260,7 +262,7 @@ struct ActionPad: View {
                     .font(.system(size: 24, weight: .black, design: .rounded))
                 Text(subtitle)
                     .font(.system(size: 14, weight: .medium, design: .rounded))
-                    .foregroundStyle(.black.opacity(0.68))
+                    .foregroundStyle(isDisabled ? Color.neonText.opacity(0.7) : Color.black.opacity(0.68))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
@@ -287,7 +289,7 @@ struct ActionPad: View {
         }
         .scaleEffect(isEmphasized ? 1.03 : (isPressing ? 0.985 : 1))
         .shadow(color: tint.opacity(isDisabled ? 0 : 0.34), radius: isEmphasized ? 28 : 16, y: 10)
-        .foregroundStyle(.black.opacity(0.9))
+        .foregroundStyle(isDisabled ? Color.neonText.opacity(0.88) : Color.black.opacity(0.9))
         .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
         .gesture(
             LongPressGesture(minimumDuration: 0.25, maximumDistance: 26)
@@ -361,34 +363,44 @@ private struct TransportGlyphButton: View {
 }
 
 struct CompactAutoSkipToggle: View {
-    let isOn: Bool
-    let setOn: (Bool) -> Void
+    let autoSkipIsOn: Bool
+    let setAutoSkipOn: (Bool) -> Void
+    let skipTaggedIsOn: Bool
+    let setSkipTaggedOn: (Bool) -> Void
     let disabled: Bool
 
     var body: some View {
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Auto-skip")
-                    .font(.system(size: 13, weight: .bold, design: .rounded))
-                    .foregroundStyle(Color.neonText)
-                Text(isOn ? "On after tag" : "Off")
-                    .font(.system(size: 11, weight: .medium, design: .rounded))
-                    .foregroundStyle(Color.neonText.opacity(0.6))
-            }
-
-            Toggle("", isOn: Binding(get: { isOn }, set: setOn))
-                .labelsHidden()
-                .disabled(disabled)
-                .tint(Color.neonBlue)
-                .scaleEffect(0.9)
+        VStack(spacing: 2) {
+            toggleRow("After tag", isOn: autoSkipIsOn, setOn: setAutoSkipOn)
+            toggleRow("Already tagged", isOn: skipTaggedIsOn, setOn: setSkipTaggedOn)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
         .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(Color.neonBlue.opacity(0.15), lineWidth: 1)
         }
+    }
+
+    private func toggleRow(_ title: String, isOn: Bool, setOn: @escaping (Bool) -> Void) -> some View {
+        HStack(spacing: 8) {
+            Text(title)
+                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .foregroundStyle(Color.neonText.opacity(0.82))
+                .lineLimit(1)
+
+            Spacer(minLength: 0)
+
+            Toggle(title, isOn: Binding(get: { isOn }, set: setOn))
+                .labelsHidden()
+                .accessibilityLabel(title)
+                .disabled(disabled)
+                .tint(Color.neonBlue)
+                .scaleEffect(0.78, anchor: .trailing)
+                .frame(width: 38, height: 28)
+        }
+        .frame(minHeight: 28)
     }
 }
 
@@ -454,7 +466,7 @@ struct ToastBanner: View {
         case .failure:
             .neonRed
         case .neutral:
-            Color.white.opacity(0.2)
+            Color(red: 0.16, green: 0.19, blue: 0.25)
         }
     }
 
@@ -465,7 +477,7 @@ struct ToastBanner: View {
             if let subtitle = toast.subtitle {
                 Text(subtitle)
                     .font(.system(.footnote, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.84))
+                    .foregroundStyle(toast.style == .neutral ? Color.neonText.opacity(0.82) : Color.black.opacity(0.75))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -476,7 +488,7 @@ struct ToastBanner: View {
             RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .strokeBorder(.white.opacity(0.18), lineWidth: 1)
         }
-        .foregroundStyle(.black.opacity(0.9))
+        .foregroundStyle(toast.style == .neutral ? Color.neonText : Color.black.opacity(0.9))
         .shadow(color: tint.opacity(0.3), radius: 18, y: 8)
     }
 }
@@ -486,18 +498,23 @@ struct DebugOverlay: View {
     let closeAction: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Debug")
-                .font(.system(.headline, design: .monospaced, weight: .bold))
-            ForEach(lines, id: \.self) { line in
-                Text(line)
-                    .font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.88))
+        ScrollView {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Debug")
+                    .font(.system(.headline, design: .monospaced, weight: .bold))
+                ForEach(lines, id: \.self) { line in
+                    Text(line)
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.88))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
+        .scrollIndicators(.visible)
         .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(alignment: .topTrailing) {
             HStack(spacing: 10) {
                 Button(action: closeAction) {
@@ -505,6 +522,7 @@ struct DebugOverlay: View {
                         .font(.system(size: 18, weight: .bold))
                         .foregroundStyle(.white.opacity(0.82))
                 }
+                .accessibilityLabel("Close debug overlay")
 
                 Image(systemName: "waveform.path.ecg")
                     .foregroundStyle(.white.opacity(0.45))
@@ -614,16 +632,17 @@ struct OnboardingSheet: View {
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 18) {
-                Text("Hold **KEEP** to add the current library song to **Keepers**. Hold **DELETE** to add it to **Music Triage**.")
-                Text("Songs can remain in both playlists. Remove one manually in Apple Music if you want to move it. **ADD** appears for catalog songs that are not in your library.")
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Hold **KEEP** to move the current library song to **Keepers**. Hold **DELETE** to move it to **Music Triage**.")
+                Text("KEEP and DELETE move songs between playlists. If a song is already in both, Music Triage removes it from both and leaves it unsorted. **ADD** appears for catalog songs that are not in your library.")
                 Text("Actions stay disabled until Music Triage can verify the current song and its library status. The app asks for Apple Music access when you first try to tag a song.")
                     .foregroundStyle(.secondary)
                 Spacer()
             }
-            .font(.system(.body, design: .rounded))
-            .padding(24)
+            .font(.system(.subheadline, design: .rounded))
+            .padding(20)
             .navigationTitle("How Music Triage Works")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Continue", action: dismiss)

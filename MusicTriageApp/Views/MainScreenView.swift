@@ -50,6 +50,7 @@ struct MainScreenView: View {
                 if model.showDebugOverlay {
                     DebugOverlay(lines: model.debugLines, closeAction: model.closeDebugOverlay)
                         .padding()
+                        .frame(maxHeight: proxy.size.height * 0.88, alignment: .top)
                         .transition(.opacity)
                 }
 
@@ -133,7 +134,12 @@ struct MainScreenView: View {
 
     private func artworkCard(sideLength: CGFloat) -> some View {
         ZStack(alignment: .bottomTrailing) {
-            ArtworkView(image: model.displayedArtwork, isDimmed: model.displayTrackInfo?.isDimmed ?? false)
+            ArtworkView(
+                artwork: model.displayedArtwork,
+                sideLength: sideLength,
+                isDimmed: model.displayTrackInfo?.isDimmed ?? false
+            )
+                .id(model.displayedArtworkReference)
                 .frame(width: sideLength, height: sideLength)
 
             if let displayTrack = model.displayTrackInfo {
@@ -199,15 +205,15 @@ struct MainScreenView: View {
             if membership.isKeeper == true {
                 StatusPill(label: "KEEPER", tint: .green)
             } else if membership.isKeeper == nil {
-                StatusPill(label: "KEEPER ?", tint: .white.opacity(0.24))
+                StatusPill(label: "KEEPER ?", tint: .white.opacity(0.24), isNeutral: true)
             }
             if membership.isTriaged == true {
                 StatusPill(label: "TRIAGED", tint: .red)
             } else if membership.isTriaged == nil {
-                StatusPill(label: "TRIAGE ?", tint: .white.opacity(0.24))
+                StatusPill(label: "TRIAGE ?", tint: .white.opacity(0.24), isNeutral: true)
             }
             if membership.isKeeper == false && membership.isTriaged == false {
-                StatusPill(label: "UNSORTED", tint: .white.opacity(0.24))
+                StatusPill(label: "UNSORTED", tint: .white.opacity(0.24), isNeutral: true)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -276,8 +282,10 @@ struct MainScreenView: View {
                 Spacer(minLength: compact ? 4 : 10)
 
                 CompactAutoSkipToggle(
-                    isOn: model.autoSkipEnabled,
-                    setOn: model.setAutoSkipEnabled(_:),
+                    autoSkipIsOn: model.autoSkipEnabled,
+                    setAutoSkipOn: model.setAutoSkipEnabled(_:),
+                    skipTaggedIsOn: model.skipAlreadyTaggedEnabled,
+                    setSkipTaggedOn: model.setSkipAlreadyTaggedEnabled(_:),
                     disabled: model.activeActionCount > 0
                 )
             }

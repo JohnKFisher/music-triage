@@ -40,7 +40,10 @@ struct ResolvedTrackContext: Sendable {
     let isInLibrary: Bool
     let libraryMembershipKnown: Bool
     let songIdentifierAliases: Set<String>
+    let songIdentifierAliasesComplete: Bool
+    let wasDoubleTagged: Bool
     let resolutionNote: String?
+    let resolutionDiagnostics: [String]
 }
 
 enum TagActionSource: Sendable, Equatable {
@@ -53,12 +56,31 @@ private enum ActiveInterface: Hashable {
     case carPlay
 }
 
+/// What the CarPlay Song button says about the current song. Only verified, resolved songs
+/// reach the membership cases; everything else keeps tagging off.
+enum CarPlaySongStatus: Equatable {
+    case nothingPlaying
+    case accessNeeded
+    case accessRestricted
+    case checking
+    case saving
+    case unverifiable
+    case notInLibrary
+    case unsorted
+    case keeper
+    case triaged
+    case membershipPending
+}
+
 struct CarPlayScreenState: Equatable {
     let title: String
     let artist: String
     let status: String
     let membership: String?
     let feedback: String?
+    let feedbackDetail: String?
+    let feedbackStyle: ToastMessage.Style?
+    let songStatus: CarPlaySongStatus
     let reference: TrackReference?
     let primaryAction: TrackActionKind?
     let primaryActionTitle: String
@@ -67,11 +89,12 @@ struct CarPlayScreenState: Equatable {
     let canTriggerTriageAction: Bool
     let isPlaying: Bool
     let hasPlaybackControls: Bool
+    let autoSkipEnabled: Bool
+    let skipAlreadyTaggedEnabled: Bool
 }
 
 private struct PlayerObservation {
     let snapshot: ObservedTrack
-    let artwork: UIImage?
 }
 
 @MainActor
@@ -82,6 +105,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var resolvedContext: ResolvedTrackContext?
     @Published private(set) var permissionStatus: MusicAuthorization.Status = MusicAuthorization.currentStatus
     @Published var autoSkipEnabled: Bool
+    @Published var skipAlreadyTaggedEnabled: Bool
     @Published var showOnboarding: Bool
     @Published var showDebugOverlay = false
     @Published var toast: ToastMessage?
@@ -89,6 +113,7 @@ final class AppModel: ObservableObject {
     @Published var flashAction: TrackActionKind?
     @Published private(set) var activeActionCount = 0
     @Published private(set) var isSplashVisible = true
+    @Published private(set) var carPlayDiagnostics: [String] = []
 
     private let player = MPMusicPlayerController.systemMusicPlayer
     private let service: MusicTriageService
@@ -104,6 +129,9 @@ final class AppModel: ObservableObject {
     private var tagOperationTask: Task<Void, Never>?
     private var autoSkipTask: Task<Void, Never>?
     private var autoSkipToken: UUID?
+    private var skipAlreadyTaggedTask: Task<Void, Never>?
+    private var skipAlreadyTaggedToken: UUID?
+    private var skipAlreadyTaggedDecisionReference: TrackReference?
     private var hideToastTask: Task<Void, Never>?
     private var hidePulseTask: Task<Void, Never>?
     private var hideFlashTask: Task<Void, Never>?
@@ -114,8 +142,6 @@ final class AppModel: ObservableObject {
     private var cooldownUntil: Date?
     private var hasStarted = false
     private var currentObservation: PlayerObservation?
-    private var currentArtwork: UIImage?
-    private var lastConfirmedArtwork: UIImage?
     private var activeInterfaces = Set<ActiveInterface>()
     private var lastPlaybackFingerprint: TrackFingerprint?
     private var observationGeneration: UInt64 = 0
@@ -126,11 +152,13 @@ final class AppModel: ObservableObject {
 
     static let onboardingKey = "onboarding-shown"
     static let autoSkipKey = "auto-skip-enabled"
+    static let skipAlreadyTaggedKey = "skip-already-tagged-enabled"
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         self.service = MusicTriageService()
         self.autoSkipEnabled = defaults.object(forKey: Self.autoSkipKey) as? Bool ?? false
+        self.skipAlreadyTaggedEnabled = defaults.object(forKey: Self.skipAlreadyTaggedKey) as? Bool ?? false
         self.showOnboarding = !defaults.bool(forKey: Self.onboardingKey)
     }
 
@@ -141,14 +169,16 @@ final class AppModel: ObservableObject {
         resolutionTask?.cancel()
         tagOperationTask?.cancel()
         autoSkipTask?.cancel()
+        skipAlreadyTaggedTask?.cancel()
         hideToastTask?.cancel()
         hidePulseTask?.cancel()
         hideFlashTask?.cancel()
         hideSplashTask?.cancel()
     }
 
-    func start() {
-        guard !hasStarted else { return }
+    @discardableResult
+    func start() -> Bool {
+        guard !hasStarted else { return false }
         hasStarted = true
 
         player.beginGeneratingPlaybackNotifications()
@@ -196,6 +226,7 @@ final class AppModel: ObservableObject {
         }
 
         refreshPlaybackObservation()
+        return true
     }
 
     func handlePhoneScenePhase(_ phase: ScenePhase) {
@@ -206,11 +237,13 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func handleCarPlaySceneActive(_ isActive: Bool) {
+    func handleCarPlaySceneActive(_ isActive: Bool, refreshPlayback: Bool = true) {
         setInterfaceActive(.carPlay, isActive: isActive)
         if isActive {
             refreshAuthorizationStatusOnActivation()
-            refreshPlaybackObservation(forceResolution: true)
+            if refreshPlayback {
+                refreshPlaybackObservation(forceResolution: true)
+            }
         }
     }
 
@@ -223,6 +256,10 @@ final class AppModel: ObservableObject {
 
         if !sceneIsActive {
             cancelAutoSkip()
+            if skipAlreadyTaggedTask != nil {
+                skipAlreadyTaggedDecisionReference = nil
+            }
+            cancelSkipAlreadyTagged()
         }
         updateIdleTimer()
     }
@@ -285,13 +322,12 @@ final class AppModel: ObservableObject {
         }
     }
 
-    var displayedArtwork: UIImage? {
-        switch verificationSurface {
-        case .ready, .verifying, .ambiguous:
-            currentArtwork ?? lastConfirmedArtwork
-        case .unavailable:
-            lastConfirmedArtwork
-        }
+    var displayedArtwork: Artwork? {
+        resolvedContext?.song?.artwork
+    }
+
+    var displayedArtworkReference: TrackReference? {
+        resolvedContext?.reference
     }
 
     var currentMembership: MembershipState {
@@ -330,6 +366,19 @@ final class AppModel: ObservableObject {
         defaults.set(enabled, forKey: Self.autoSkipKey)
         if !enabled {
             cancelAutoSkip()
+        }
+    }
+
+    func setSkipAlreadyTaggedEnabled(_ enabled: Bool) {
+        skipAlreadyTaggedEnabled = enabled
+        defaults.set(enabled, forKey: Self.skipAlreadyTaggedKey)
+        if enabled {
+            if let resolvedContext {
+                considerSkippingAlreadyTagged(resolvedContext)
+            }
+        } else {
+            skipAlreadyTaggedDecisionReference = nil
+            cancelSkipAlreadyTagged()
         }
     }
 
@@ -454,12 +503,49 @@ final class AppModel: ObservableObject {
             actionDetail = "Available when song and library status are verified"
         }
 
+        let songStatus: CarPlaySongStatus
+        if tagCoordinator.isBusy {
+            songStatus = .saving
+        } else if permissionStatus == .restricted {
+            songStatus = .accessRestricted
+        } else if permissionStatus != .authorized {
+            songStatus = .accessNeeded
+        } else if displayTrack == nil {
+            songStatus = .nothingPlaying
+        } else if isResolved {
+            if resolvedContext?.libraryMembershipKnown != true || !hasDisplayableTrackIdentity {
+                songStatus = .unverifiable
+            } else if resolvedContext?.isInLibrary == false {
+                songStatus = .notInLibrary
+            } else {
+                switch (currentMembership.isKeeper, currentMembership.isTriaged) {
+                case (true, false):
+                    songStatus = .keeper
+                case (false, true):
+                    songStatus = .triaged
+                case (false, false):
+                    songStatus = .unsorted
+                default:
+                    songStatus = .membershipPending
+                }
+            }
+        } else if case .ready = verificationSurface,
+                  resolvedContext?.song == nil,
+                  resolvedContext?.resolutionNote != nil {
+            songStatus = .unverifiable
+        } else {
+            songStatus = .checking
+        }
+
         return CarPlayScreenState(
             title: displayTrack?.title ?? "No song playing",
             artist: displayTrack?.artist ?? "Play a song in Apple Music.",
             status: status,
             membership: membership,
             feedback: toast?.title.replacingOccurrences(of: "DELETE", with: "TRIAGE"),
+            feedbackDetail: toast?.subtitle,
+            feedbackStyle: toast?.style,
+            songStatus: songStatus,
             reference: reference,
             primaryAction: action,
             primaryActionTitle: actionTitle,
@@ -471,8 +557,26 @@ final class AppModel: ObservableObject {
                 canTrigger(.delete, source: .carPlay, expectedReference: $0)
             } ?? false,
             isPlaying: displayTrack?.isPlaying ?? false,
-            hasPlaybackControls: currentObservation != nil
+            hasPlaybackControls: currentObservation != nil,
+            autoSkipEnabled: autoSkipEnabled,
+            skipAlreadyTaggedEnabled: skipAlreadyTaggedEnabled
         )
+    }
+
+    /// Artwork for CarPlay, returned only while `reference` is still the verified current song
+    /// and the player's now-playing item is the same item that was observed for it.
+    func carPlayArtworkImage(for reference: TrackReference, size: CGSize) -> UIImage? {
+        guard
+            reference == currentTrackReference,
+            let snapshot = currentObservation?.snapshot,
+            let item = player.nowPlayingItem,
+            (item.persistentID == 0 ? nil : item.persistentID) == snapshot.persistentID,
+            item.playbackStoreID == snapshot.playbackStoreID,
+            (item.title ?? "Unknown Song") == snapshot.title
+        else {
+            return nil
+        }
+        return item.artwork?.image(at: size)
     }
 
     func canTrigger(
@@ -527,22 +631,6 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func canTriggerCarPlay(_ action: TrackActionKind, expectedReference: TrackReference) -> Bool {
-        refreshPlaybackObservation()
-        return canTrigger(action, source: .carPlay, expectedReference: expectedReference)
-    }
-
-    func isMatchingMembership(_ action: TrackActionKind) -> Bool {
-        switch action {
-        case .add:
-            false
-        case .keep:
-            currentMembership.isKeeper == true
-        case .delete:
-            currentMembership.isTriaged == true
-        }
-    }
-
     @discardableResult
     func handlePrimaryAction(
         _ action: TrackActionKind,
@@ -562,6 +650,8 @@ final class AppModel: ObservableObject {
         }
 
         cancelAutoSkip()
+        cancelSkipAlreadyTagged()
+        skipAlreadyTaggedDecisionReference = currentTrackReference
         activeActionCount = 1
         tagOperationTask = Task { [weak self, operation, source] in
             await self?.performPrimaryAction(operation, source: source)
@@ -576,6 +666,7 @@ final class AppModel: ObservableObject {
 
     func playPause() {
         cancelAutoSkip()
+        cancelSkipAlreadyTagged()
         if player.playbackState == .playing {
             player.pause()
         } else {
@@ -586,6 +677,7 @@ final class AppModel: ObservableObject {
 
     func skipNext() {
         cancelAutoSkip()
+        cancelSkipAlreadyTagged()
         invalidatePlaybackTrustForTransport()
         player.skipToNextItem()
         refreshPlaybackObservation()
@@ -593,6 +685,7 @@ final class AppModel: ObservableObject {
 
     func skipPrevious() {
         cancelAutoSkip()
+        cancelSkipAlreadyTagged()
         invalidatePlaybackTrustForTransport()
         player.skipToPreviousItem()
         refreshPlaybackObservation()
@@ -600,6 +693,7 @@ final class AppModel: ObservableObject {
 
     func seek(to progress: Double) {
         cancelAutoSkip()
+        cancelSkipAlreadyTagged()
         guard let currentObservation else { return }
         let duration = currentObservation.snapshot.duration
         guard duration.isFinite, duration > 0 else { return }
@@ -613,10 +707,15 @@ final class AppModel: ObservableObject {
         var lines: [String] = []
         lines.append("Permission: \(permissionStatus)")
         lines.append("Playback state: \(player.playbackState.debugLabel)")
+        lines.append(contentsOf: carPlayDiagnostics.map { "CarPlay: \($0)" })
         if let observation = currentObservation?.snapshot {
             lines.append("Title: \(observation.title)")
             lines.append("Artist: \(observation.artist)")
+            lines.append("Album: \(observation.albumTitle ?? "none")")
             lines.append("Store ID: \(observation.playbackStoreID ?? "none")")
+            if let resolvedContext {
+                lines.append(contentsOf: resolvedContext.resolutionDiagnostics.map { "Resolution: \($0)" })
+            }
             lines.append("Persistent ID: \(observation.persistentID.map(String.init) ?? "none")")
         }
         if let resolvedContext {
@@ -632,14 +731,23 @@ final class AppModel: ObservableObject {
         return lines
     }
 
+    func recordCarPlayDiagnostic(_ message: String) {
+        let oneLine = message.split(whereSeparator: \.isNewline).joined(separator: " ")
+        let boundedMessage = String(oneLine.prefix(240))
+        carPlayDiagnostics.append(boundedMessage)
+        if carPlayDiagnostics.count > 8 {
+            carPlayDiagnostics.removeFirst(carPlayDiagnostics.count - 8)
+        }
+    }
+
     private func refreshPlaybackObservation(forceResolution: Bool = false) {
         let now = Date()
         guard let item = player.nowPlayingItem else {
             updateObservationFingerprint(for: nil)
             cancelAutoSkip()
+            cancelSkipAlreadyTagged()
             invalidateResolution()
             currentObservation = nil
-            currentArtwork = nil
             verificationSurface = verificationEngine.process(snapshot: nil, now: now)
             preserveContextForUnavailableState()
             updateIdleTimer()
@@ -665,19 +773,14 @@ final class AppModel: ObservableObject {
             || previous.metadataSignature != snapshot.metadataSignature
             || previous.isPlaying != snapshot.isPlaying {
             cancelAutoSkip()
+            cancelSkipAlreadyTagged()
             invalidateResolution()
         }
 
-        let artwork = item.artwork?.image(at: CGSize(width: 900, height: 900))
-        currentObservation = PlayerObservation(snapshot: snapshot, artwork: artwork)
-        currentArtwork = artwork
+        currentObservation = PlayerObservation(snapshot: snapshot)
 
         let nextSurface = verificationEngine.process(snapshot: snapshot, now: now)
         verificationSurface = nextSurface
-
-        if case .ready = nextSurface {
-            lastConfirmedArtwork = artwork ?? lastConfirmedArtwork
-        }
 
         switch nextSurface {
         case .ready(let verified):
@@ -700,12 +803,16 @@ final class AppModel: ObservableObject {
             observation.derivedIdentity.map { TrackFingerprint(identity: $0, observation: observation) }
         }
         guard fingerprint != lastPlaybackFingerprint else { return }
+        cancelSkipAlreadyTagged()
+        skipAlreadyTaggedDecisionReference = nil
         observationGeneration &+= 1
         lastPlaybackFingerprint = fingerprint
     }
 
     private func invalidatePlaybackTrustForTransport() {
         guard let observation = currentObservation?.snapshot else { return }
+        cancelSkipAlreadyTagged()
+        skipAlreadyTaggedDecisionReference = nil
         observationGeneration &+= 1
         lastPlaybackFingerprint = nil
         invalidateResolution()
@@ -731,7 +838,7 @@ final class AppModel: ObservableObject {
            resolvedContext.reference == reference,
            resolvedContext.verifiedTrack.fingerprint == verified.fingerprint {
             if resolvedContext.song != nil && !force {
-                self.resolvedContext = ResolvedTrackContext(
+                let refreshedContext = ResolvedTrackContext(
                     reference: reference,
                     verifiedTrack: verified,
                     song: resolvedContext.song,
@@ -739,8 +846,13 @@ final class AppModel: ObservableObject {
                     isInLibrary: resolvedContext.isInLibrary,
                     libraryMembershipKnown: resolvedContext.libraryMembershipKnown,
                     songIdentifierAliases: resolvedContext.songIdentifierAliases,
-                    resolutionNote: resolvedContext.resolutionNote
+                    songIdentifierAliasesComplete: resolvedContext.songIdentifierAliasesComplete,
+                    wasDoubleTagged: resolvedContext.wasDoubleTagged,
+                    resolutionNote: resolvedContext.resolutionNote,
+                    resolutionDiagnostics: resolvedContext.resolutionDiagnostics
                 )
+                self.resolvedContext = refreshedContext
+                considerSkippingAlreadyTagged(refreshedContext)
                 return
             }
         } else if resolvedContext != nil && resolvedContext?.reference != reference {
@@ -799,6 +911,9 @@ final class AppModel: ObservableObject {
 
                 self.resolvedContext = finalContext
                 self.resolutionTask = nil
+                if let finalContext {
+                    self.considerSkippingAlreadyTagged(finalContext)
+                }
             }
         }
     }
@@ -830,7 +945,10 @@ final class AppModel: ObservableObject {
             isInLibrary: resolvedContext?.isInLibrary ?? false,
             libraryMembershipKnown: resolvedContext?.libraryMembershipKnown ?? false,
             songIdentifierAliases: resolvedContext?.songIdentifierAliases ?? [],
-            resolutionNote: resolvedContext?.resolutionNote
+            songIdentifierAliasesComplete: resolvedContext?.songIdentifierAliasesComplete ?? false,
+            wasDoubleTagged: resolvedContext?.wasDoubleTagged ?? false,
+            resolutionNote: resolvedContext?.resolutionNote,
+            resolutionDiagnostics: resolvedContext?.resolutionDiagnostics ?? []
         )
     }
 
@@ -854,30 +972,6 @@ final class AppModel: ObservableObject {
                 subtitle: "Hold again once Music Triage enables the action.",
                 style: .neutral
             )
-            return
-        }
-
-        if isMatchingMembership(operation.action, membership: resolvedContext.membership) {
-            let overlapMessage: String?
-            switch operation.action {
-            case .add:
-                overlapMessage = nil
-            case .keep:
-                overlapMessage = resolvedContext.membership.isTriaged == true
-                    ? "The song remains in Music Triage too. Remove it there manually if desired."
-                    : nil
-            case .delete:
-                overlapMessage = resolvedContext.membership.isKeeper == true
-                    ? "The song remains in Keepers too. Remove it there manually if desired."
-                    : nil
-            }
-            presentToast(
-                title: "\(operation.action.displayLabel) reconfirmed",
-                subtitle: overlapMessage ?? "Already tagged for \(resolvedContext.verifiedTrack.observation.title).",
-                style: .neutral
-            )
-            pulse(operation.action)
-            notifySuccess(for: operation.action)
             return
         }
 
@@ -905,7 +999,10 @@ final class AppModel: ObservableObject {
                         isInLibrary: outcome.libraryAdded || resolvedContext.isInLibrary,
                         libraryMembershipKnown: resolvedContext.libraryMembershipKnown,
                         songIdentifierAliases: resolvedContext.songIdentifierAliases,
-                        resolutionNote: nil
+                        songIdentifierAliasesComplete: resolvedContext.songIdentifierAliasesComplete,
+                        wasDoubleTagged: resolvedContext.wasDoubleTagged,
+                        resolutionNote: nil,
+                        resolutionDiagnostics: resolvedContext.resolutionDiagnostics
                     )
                 } else {
                     self.resolvedContext = nil
@@ -960,20 +1057,6 @@ final class AppModel: ObservableObject {
         }
 
         return verifiedTrack.fingerprint == reference.fingerprint
-    }
-
-    private func isMatchingMembership(
-        _ action: TrackActionKind,
-        membership: MembershipState
-    ) -> Bool {
-        switch action {
-        case .add:
-            false
-        case .keep:
-            membership.isKeeper == true
-        case .delete:
-            membership.isTriaged == true
-        }
     }
 
     private func ensureAuthorizationForAction(
@@ -1075,6 +1158,96 @@ final class AppModel: ObservableObject {
         autoSkipTask?.cancel()
         autoSkipTask = nil
         autoSkipToken = nil
+    }
+
+    private func considerSkippingAlreadyTagged(_ context: ResolvedTrackContext) {
+        guard
+            skipAlreadyTaggedEnabled,
+            sceneIsActive,
+            !tagCoordinator.isBusy,
+            let reference = currentTrackReference,
+            context.reference == reference,
+            context.song != nil,
+            currentObservation?.snapshot.isPlaying == true,
+            skipAlreadyTaggedDecisionReference != reference
+        else {
+            return
+        }
+
+        if context.wasDoubleTagged
+            || (context.membership.isKeeper == true && context.membership.isTriaged == true) {
+            skipAlreadyTaggedDecisionReference = reference
+            return
+        }
+
+        guard let isKeeper = context.membership.isKeeper,
+              let isTriaged = context.membership.isTriaged else {
+            return
+        }
+
+        skipAlreadyTaggedDecisionReference = reference
+        guard isKeeper != isTriaged else { return }
+        scheduleSkipAlreadyTagged(reference: reference)
+    }
+
+    private func scheduleSkipAlreadyTagged(reference: TrackReference) {
+        guard sceneIsActive, skipAlreadyTaggedEnabled else { return }
+        cancelSkipAlreadyTagged()
+        let token = UUID()
+        skipAlreadyTaggedToken = token
+        skipAlreadyTaggedTask = Task { [weak self, reference] in
+            do {
+                try await Task.sleep(for: .milliseconds(650))
+            } catch {
+                return
+            }
+
+            guard !Task.isCancelled else { return }
+            await MainActor.run { [weak self] in
+                self?.completeSkipAlreadyTagged(token: token, reference: reference)
+            }
+        }
+    }
+
+    private func completeSkipAlreadyTagged(token: UUID, reference: TrackReference) {
+        guard skipAlreadyTaggedToken == token, sceneIsActive, skipAlreadyTaggedEnabled else {
+            cancelSkipAlreadyTagged()
+            return
+        }
+
+        // Re-sample immediately before skipping, then require the same resolved,
+        // singly tagged song that caused the decision.
+        refreshPlaybackObservation()
+        guard
+            skipAlreadyTaggedToken == token,
+            sceneIsActive,
+            skipAlreadyTaggedEnabled,
+            !tagCoordinator.isBusy,
+            currentTrackReference == reference,
+            currentObservation?.snapshot.isPlaying == true,
+            case .ready(let verifiedTrack) = verificationSurface,
+            verifiedTrack.fingerprint == reference.fingerprint,
+            let context = resolvedContext,
+            context.reference == reference,
+            !context.wasDoubleTagged,
+            let isKeeper = context.membership.isKeeper,
+            let isTriaged = context.membership.isTriaged,
+            isKeeper != isTriaged
+        else {
+            cancelSkipAlreadyTagged()
+            return
+        }
+
+        cancelSkipAlreadyTagged()
+        invalidatePlaybackTrustForTransport()
+        player.skipToNextItem()
+        refreshPlaybackObservation()
+    }
+
+    private func cancelSkipAlreadyTagged() {
+        skipAlreadyTaggedTask?.cancel()
+        skipAlreadyTaggedTask = nil
+        skipAlreadyTaggedToken = nil
     }
 
     private func helperText(for surface: VerificationSurface, resolutionNote: String?) -> String {
