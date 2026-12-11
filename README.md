@@ -8,11 +8,11 @@ For more from Sidelark Labs, visit <https://sidelarklabs.com>.
 
 ## Current Status
 
-Music Triage is a personal project at version `0.1.0`. Its Cernan migration Internal iOS build 4 passed central verification and the owner confirmed it installed, launched, and worked normally on the physical iPhone.
+Music Triage is a personal project at version `0.1.0`. Stage 8.4 migration is complete and owner-accepted: Internal iOS build 4 passed central verification, installed in place, launched, and worked normally on the physical iPhone. The original Jemison checkout was archived and the post-archive Restic backup completed.
 
 The app is for personal use. App Store distribution and TestFlight are out of scope.
 
-Routine development and signing run on Cernan. The shared playback-verification tests use `swift test`; the signed device archive uses the approved central Internal lane. Real-device Apple Music authorization, library access, and normal behavior still require owner smoke testing. CarPlay display and lifecycle behavior remain unqualified.
+Routine development and signing run on Cernan. The shared playback-verification tests use `swift test`; the signed device archive uses the approved central Internal lane. The owner confirmed normal iPhone operation. Physical CarPlay functionality was not tested in a vehicle; this remains a product limitation and does not block the completed migration.
 
 ## What It Does
 

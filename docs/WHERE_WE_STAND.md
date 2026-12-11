@@ -5,7 +5,7 @@ Use this file as a concise project status snapshot for the current version, what
 ## Music Triage
 
 - Version/build: `0.1.0 (4)`
-- Overall status: Internal iOS build 4 passed central verification and the owner confirmed it installed, launched, and worked normally on the physical iPhone. Stage 8.4 is accepted at migration smoke-test level; owner archival and the post-archive backup remain pending.
+- Overall status: Stage 8.4 migration is complete and owner-accepted. Internal iOS build 4 passed central verification and the owner confirmed it installed in place, launched, and worked normally on the physical iPhone. The original Jemison checkout was archived and the post-archive Restic backup completed.
 - Distribution direction: personal use for now; personal experience will determine whether to pursue a public release later.
 
 ## What works now
@@ -24,7 +24,7 @@ Use this file as a concise project status snapshot for the current version, what
 
 ## Partial / not yet proven
 
-- Archive compilation, Apple Development signing, the CarPlay entitlement, and the exact registered-device profile are verified for build 4. The owner still needs to install it in place on the physical iPhone and check Apple Music authorization, library access, and basic functionality.
+- Archive compilation, Apple Development signing, the CarPlay entitlement, and the exact registered-device profile are verified for build 4. The owner confirmed in-place installation, launch, and normal basic iPhone operation.
 - Physical CarPlay functionality was not tested in a vehicle. CarPlay cold launch, locked-phone access, and simultaneous iPhone/CarPlay lifecycle behavior remain untested; these are separate product limitations and do not block Stage 8.4 or require additional migration qualification.
 - Earlier interface fixes were driven by a real iPhone report plus screenshots rather than direct device control from this machine.
 - Real Apple Music playback behavior, permission prompting, playlist writes, and transition safety still need another on-device validation pass after this fix set.
@@ -39,7 +39,7 @@ Use this file as a concise project status snapshot for the current version, what
 
 ## Recommended next priorities
 
-- Install build 4 on the physical iPhone and complete the migration smoke test. Treat CarPlay Simulator and vehicle validation as separate future app work.
+- Physical CarPlay vehicle use remains untested and is separate future product work; it does not block Stage 8.4 or require additional migration qualification.
 - With the iPhone locked and Music Triage inactive, verify track refresh, authorization handling, stale-action rejection on track change, playlist writes, and scene disconnect/reconnect behavior.
 - Reinstall on the iPhone and verify the live control stack: transport, both auto-skip controls, membership pill, and full KEEP/DELETE actions.
 - Verify the new deliberate hold-to-tag interaction, stronger haptics, red DELETE success toast, scrubbable progress bar, and portrait-only behavior.
