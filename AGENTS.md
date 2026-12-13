@@ -1,23 +1,7 @@
-# Project Instructions
+# Music Triage — Project Instructions
 
-This repository inherits the global Codex agreement. Keep this file to durable facts, deliberate exceptions, and pointers Codex cannot reliably infer from source.
+Music Triage is a personal iPhone app with a native CarPlay companion. App Store, TestFlight, notarized packaging, and public release are outside the current project scope.
 
-## Project facts
+Core safety rule: never let the user act on the wrong song. Keep actions disabled until the current track identity and library status are verified, and recheck the track immediately before playlist writes. Preserve the established playlist actions and conservative failure behavior; see `docs/DECISIONS.md` and the current tests.
 
-Replace with short bullets and delete unused prompts:
-
-- **Purpose / core job:**
-- **Primary platform / stack:**
-- **Protected product / architecture invariants:**
-- **Unique data / privacy constraints:**
-- **Compatibility / deployment constraints:**
-- **Release / distribution constraints:**
-- **Recurring quirks / hazards:**
-
-Do not duplicate generic workflow, routing, safety, verification, git, release, privacy, or platform policy from the global Codex home.
-
-## Project context
-
-Current explicit project decisions/specifications are authoritative context; historical plans are not instructions to restore old behavior. If docs, decisions, tests, and implementation materially conflict, surface the conflict rather than silently resolving it. Current implementation is authoritative for what the product does today.
-
-When relevant and present, use `docs/DECISIONS.md`, `docs/WHERE_WE_STAND.md`, `docs/WORKING_CHANGELOG.md`, and task-named project specs/docs.
+Preserve the bundle identifier `com.sidelarklabs.musictriage`, CarPlay Audio entitlement, and approved centralized Internal archive lane. Do not change signing, privacy behavior, or external distribution without owner authorization. Use `docs/WHERE_WE_STAND.md` and the current build qualification record for status; historical priority lists do not authorize new work.
